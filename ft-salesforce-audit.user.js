@@ -2,7 +2,7 @@
 // @name         FT | Salesforce 不備チェック補助 v1.4（パネル移動対応）
 // @name:ja      FTシステム | Salesforce 不備チェック
 // @namespace    https://firstteam.local/userscripts
-// @version      1.7.9
+// @version      1.8.0
 // @updateURL    https://raw.githubusercontent.com/fttmgotanda-blip/ft-salesforce-audit/main/ft-salesforce-audit.user.js
 // @downloadURL  https://raw.githubusercontent.com/fttmgotanda-blip/ft-salesforce-audit/main/ft-salesforce-audit.user.js
 // @description  Salesforceの画面表示値をブラウザ内でマニュアル条件と照合する試作版。外部送信・編集・保存なし。
@@ -506,6 +506,37 @@
         ['お申し込み内容',179],['Wi-Fiパック',182],['電話サービス申込方法',212],
         ['本人確認方法（携帯法用）',302],['KDDI紙請求書',332],['スタートサポート書類',384]
       ].forEach(([label,row])=>required(label,row));
+      // 「トス成功」に「水」が含まれる場合は、折衝関連の5項目を必須チェック。
+      // 追加ルール：水のトス成功時、折衝日・担当・商材名・ID・操作履歴の記載が必要。
+      // 取得できない項目は「未入力」と断定せず判定保留にする。
+      // 特に「操作履歴」は関連リスト形式の場合があるため、項目の可視状態のみで
+      // 実際のログレコードの存在が分からない時は目視確認が必要。
+      if(type3){
+        const waterToss=field('トス成功');
+        if(!unknown(waterToss) && waterToss.state==='値あり' && /水/.test(normalize(waterToss.value))){
+          const requiredNegotiation=[
+            '折衝日','折衝担当','折衝先商材名','折衝先ID','操作履歴'
+          ];
+          for(const label of requiredNegotiation){
+            if(label!=='操作履歴'){
+              required(label,160,'トス成功欄に「水」の記載があるため、この折衝項目の入力が必要です。');
+              continue;
+            }
+            const log=field(label);
+            if(unknown(log)){
+              pending(label,160,'水トス成功案件です。操作履歴の実際の記録を画面から確認できません。関連リスト等を目視確認してください。');
+            }else if(log.state==='空欄候補'||/^(?:なし|無し|未登録|登録なし|履歴なし|履歴無し|記録なし|未入力|対象外|[-－—―]+)$/i.test(normalize(log.value))){
+              emit(label,160,'要修正候補','水トス成功案件ですが、操作履歴の記録が確認できません。記載が必要です。');
+            }else{
+              pending(label,160,'操作履歴欄に表示値があります。水トス成功に関する実際の記録が残っているか目視確認してください。');
+            }
+          }
+        }else if(unknown(waterToss)&&!waterToss.missing){
+          pending('トス成功［水の記載確認］',160,
+            'トス成功欄を読み取れないため、水トス成功の折衝関連5項目の要否を判定できません。','トス成功');
+        }
+      }
+
       // 同名「申込者名」の存在チェックと、表示内容の一致チェックは分離。
       // 重複表示だけで必須入力を「未取得」としない（値そのものはコピーしない）。
       const applicantCopies=byName.get('申込者名')||[];
@@ -1149,7 +1180,7 @@
         .resultBanner span{display:block;font-size:11px;margin-top:4px}
         .hidden .body{display:none}.hidden .head{border-radius:9px}textarea{width:100%;font:11px monospace;min-height:115px}
       </style>
-      <div class="panel"><div class="head" title="ドラッグで移動できます"><span>auひかりプラス｜DB不備チェック v1.7.9</span><div><button id="fold" type="button" title="折りたたみ・展開">−</button><button id="close" type="button" title="閉じる">×</button></div></div>
+      <div class="panel"><div class="head" title="ドラッグで移動できます"><span>auひかりプラス｜DB不備チェック v1.8.0</span><div><button id="fold" type="button" title="折りたたみ・展開">−</button><button id="close" type="button" title="閉じる">×</button></div></div>
       <div class="body">
         <div class="reviewNotice">このツールは確認箇所を示す補助です。「目視済」はその項目の確認記録であり、案件の合格・差戻し確定ではありません。最終判断は担当者がマニュアルをもとに実施してください。</div>
         <div class="entryModeRow"><label for="entryRoute">エントリー経由</label>
@@ -1457,7 +1488,7 @@
     async function copyResults(all){
       if(!latest)return;
       const chosen=all?latest.results:latest.results.filter(r=>r.status==='要修正候補'||r.status==='判定保留'||r.status==='業務アラート');
-      const header='FTシステム | Salesforce 不備チェック v1.7.9｜'+(all?'全ルール':'要修正候補・判定保留のみ')+'（顧客入力値・URLなし）';
+      const header='FTシステム | Salesforce 不備チェック v1.8.0｜'+(all?'全ルール':'要修正候補・判定保留のみ')+'（顧客入力値・URLなし）';
       const t=header+'\nエントリー経由：'+latest.entryRoute+'（'+(latest.entryRoute==='BIG'?'P':'Q')+'列・'+(latest.routeMode==='AUTO'?'自動判定':'手動指定')+'）\n'+opSummaryLine(summarizeOp(latest.results))+'\n'+chosen.map(r=>[r.label,Number.isInteger(r.row)&&r.row>0?'行'+r.row:'',r.status,r.reason].join('\t')).join('\n');
       $('copyFallback').style.display='block';$('backup').value=t;
       try{await navigator.clipboard.writeText(t);$('status').textContent=`${chosen.length}件をコピーしました。入力値・URLは含みません。`;}
